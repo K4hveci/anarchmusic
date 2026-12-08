@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dinleme Odası</title>
+<style>
+:root{--bg:#14110f;--panel:#1e1916;--line:#352d27;--text:#efe6dc;--mute:#a09384;--acc:#e8b04a;--ok:#7bc47f;--bad:#e06c5a}
+@media (prefers-color-scheme:light){:root{--bg:#f3ede4;--panel:#fffaf2;--line:#d9ccbb;--text:#2a221b;--mute:#7a6c5c;--acc:#9a5b00;--ok:#2f7d34;--bad:#b3392a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 Georgia,"Times New Roman",serif;padding-bottom:130px}
+main{max-width:760px;margin:0 auto;padding:20px 16px}
+h1{font-size:2rem;margin:.2em 0;letter-spacing:-.02em}
+.sub{color:var(--mute);margin:0 0 16px}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+button,input{font:inherit;color:inherit}
+nav button{background:none;border:1px solid var(--line);padding:6px 12px;border-radius:20px;cursor:pointer}
+nav button[aria-selected=true]{background:var(--acc);border-color:var(--acc);color:#1a1209}
+form{display:flex;gap:8px;margin-bottom:10px}
+input[type=search]{flex:1;background:var(--panel);border:1px solid var(--line);padding:9px 12px;border-radius:6px}
+form button,#test{background:var(--panel);border:1px solid var(--line);padding:9px 14px;border-radius:6px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#status{color:var(--mute);min-height:1.5em;margin-bottom:8px;font-size:.95rem}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;gap:10px;align-items:baseline;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer}
+li:hover{background:var(--panel)}
+li.on{color:var(--acc)}
+li small{color:var(--mute);margin-left:auto;white-space:nowrap;max-width:40%;overflow:hidden;text-overflow:ellipsis}
+#probe{margin-top:22px;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+#probe div{display:flex;justify-content:space-between;padding:3px 0}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+footer{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:10px 16px}
+footer .in{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:6px}
+#now{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctl{display:flex;gap:8px;align-items:center}
+.ctl button{background:none;border:1px solid var(--line);border-radius:6px;padding:4px 12px;cursor:pointer}
+audio{flex:1;min-width:0;height:36px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Dinleme Odası</h1>
+  <p class="sub">Açık lisanslı müzik, radyo ve kendi dosyaların. Hangi kaynak açılıyorsa onu kullan.</p>
+  <nav id="tabs" role="tablist"></nav>
+  <form id="f"><input id="q" type="search" placeholder="Sanatçı, tür veya şarkı adı" aria-label="Ara"><button>Ara</button></form>
+  <div id="status"></div>
+  <ul id="list"></ul>
+  <div id="probe" hidden></div>
+  <p><button id="test">Bağlantı testi: hangi kaynak açılıyor?</button></p>
+</main>
+<footer><div class="in">
+  <div id="now">Bir şey seç</div>
+  <div class="ctl"><button id="prev" aria-label="Önceki">Önceki</button><audio id="a" controls preload="none"></audio><button id="next" aria-label="Sonraki">Sonraki</button></div>
+</div></footer>
+
+<script>
+const $=s=>document.querySelector(s), a=$('#audio')||$('#a');
+const SOMA=[["Groove Salad","groovesalad","Ambient / downtempo"],["Deep Space One","deepspaceone","Derin ambient"],["Drone Zone","dronezone","Ambient"],["Lush","lush","Vokal elektronik"],["Secret Agent","secretagent","Lounge"],["Fluid","fluid","Hip-hop / indie"],["Left Coast 70s","seventies","70'ler rock"],["Indie Pop Rocks","indiepop","Indie pop"],["Folk Forward","folkfwd","Folk"],["Beat Blender","beatblender","Downtempo"]];
+const fetchJson=async(u,ms=9000)=>{const c=new AbortController();const t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(u,{signal:c.signal});if(!r.ok)throw new Error(r.status);return await r.json()}finally{clearTimeout(t)}};
+
+const SRC={
+ soma:{label:"SomaFM",hint:"Filtrelemek için yazabilirsin",async search(q){
+   return SOMA.filter(s=>!q||(s[0]+s[2]).toLowerCase().includes(q.toLowerCase()))
+     .map(s=>({t:s[0],a:s[2],url:async()=>`https://ice1.somafm.com/${s[1]}-128-mp3`}))}},
+ radio:{label:"Radyo (dünya)",hint:"Radyo adı veya tür: jazz, türkçe pop…",async search(q){
+   let last;for(const h of["de1","nl1","at1"]){try{
+     const d=await fetchJson(`https://${h}.api.radio-browser.info/json/stations/search?name=${encodeURIComponent(q||"jazz")}&limit=25&hidebroken=true&is_https=true&order=votes&reverse=true`);
+     return d.map(s=>({t:s.name.trim(),a:[s.country,s.tags&&s.tags.split(",")[0]].filter(Boolean).join(" · "),url:async()=>s.url_resolved}))}catch(e){last=e}}
+   throw last}},
+ archive:{label:"Internet Archive",hint:"Sanatçı veya albüm adı",async search(q){
+   const d=await fetchJson(`https://archive.org/advancedsearch.php?q=${encodeURIComponent((q||"jazz")+" AND mediatype:audio")}&fl[]=identifier&fl[]=title&fl[]=creator&sort[]=downloads+desc&rows=25&output=json`);
+   return d.response.docs.map(x=>({t:x.title||x.identifier,a:[].concat(x.creator||"").join(", "),url:async()=>{
+     const m=await fetchJson(`https://archive.org/metadata/${x.identifier}`);
+     const f=(m.files||[]).find(f=>/mp3/i.test(f.format||""))||(m.files||[]).find(f=>/ogg/i.test(f.format||""));
+     if(!f)throw new Error("Çalınabilir dosya yok");
+     return `https://archive.org/download/${x.identifier}/${f.name.split("/").map(encodeURIComponent).join("/")}`}}))}},
+ audius:{label:"Audius",hint:"Şarkı veya sanatçı",async search(q){
+   const d=await fetchJson(`https://api.audius.co/v1/tracks/search?query=${encodeURIComponent(q||"lofi")}&limit=25&app_name=dinleme-odasi`);
+   return d.data.map(x=>({t:x.title,a:x.user&&x.user.name,url:async()=>`https://api.audius.co/v1/tracks/${x.id}/stream?app_name=dinleme-odasi`}))}},
+ local:{label:"Kendi dosyalarım",hint:"",local:true,async search(){return[]}}
+};
+
+let cur="soma",queue=[],idx=-1;
+const tabs=$('#tabs');
+for(const k in SRC){const b=document.createElement('button');b.textContent=SRC[k].label;b.role="tab";b.dataset.k=k;b.onclick=()=>pick(k);tabs.append(b)}
+function pick(k){cur=k;[...tabs.children].forEach(b=>b.setAttribute('aria-selected',b.dataset.k===k));
+  const s=SRC[k];$('#q').placeholder=s.hint||"";$('#f').style.display=s.local?"none":"flex";$('#list').innerHTML="";$('#status').textContent="";
+  if(s.local){const i=document.createElement('input');i.type="file";i.accept="audio/*";i.multiple=true;
+    i.onchange=()=>show([...i.files].map(f=>({t:f.name.replace(/\.[^.]+$/,""),a:"Bu cihazdan",url:async()=>URL.createObjectURL(f)})));
+    $('#status').textContent="Dosyalar tarayıcıdan çıkmaz, hiçbir yere yüklenmez. ";$('#status').append(i)}
+  else run()}
+async function run(){const s=SRC[cur];$('#status').textContent="Yükleniyor…";$('#list').innerHTML="";
+  try{const r=await s.search($('#q').value.trim());show(r);$('#status').textContent=r.length?"":"Sonuç yok. Başka bir arama dene."}
+  catch(e){$('#status').textContent="Bu kaynağa ulaşılamadı ("+(e.message||e.name)+"). Başka bir sekme dene."}}
+function show(items){queue=items;idx=-1;const ul=$('#list');ul.innerHTML="";
+  items.forEach((it,i)=>{const li=document.createElement('li');li.tabIndex=0;li.innerHTML="<span></span><small></small>";
+    li.children[0].textContent=it.t;li.children[1].textContent=it.a||"";
+    li.onclick=()=>play(i);li.onkeydown=e=>{if(e.key==="Enter")play(i)};ul.append(li)})}
+async function play(i){if(i<0||i>=queue.length)return;idx=i;const it=queue[i];
+  [...$('#list').children].forEach((l,j)=>l.classList.toggle('on',j===i));$('#now').textContent="Hazırlanıyor: "+it.t;
+  try{a.src=await it.url();await a.play();$('#now').textContent=it.t+(it.a?" — "+it.a:"")}
+  catch(e){$('#now').textContent="Çalınamadı: "+it.t+". Sıradakine geçiliyor…";setTimeout(()=>play(i+1),1500)}}
+a.onended=()=>play(idx+1);$('#next').onclick=()=>play(idx+1);$('#prev').onclick=()=>play(idx-1);
+$('#f').onsubmit=e=>{e.preventDefault();run()};
+
+$('#test').onclick=async()=>{const p=$('#probe');p.hidden=false;p.innerHTML="";
+  const T=[["ice1.somafm.com","https://ice1.somafm.com/"],["radio-browser.info","https://de1.api.radio-browser.info/json/stats"],["archive.org","https://archive.org/metadata/prelinger"],["audius.co","https://api.audius.co/v1/tracks/trending?limit=1&app_name=dinleme-odasi"]];
+  await Promise.all(T.map(async([n,u])=>{const r=document.createElement('div');r.innerHTML=`<span>${n}</span><span>test ediliyor…</span>`;p.append(r);
+    const c=new AbortController(),t0=performance.now(),to=setTimeout(()=>c.abort(),7000);
+    try{await fetch(u,{mode:"no-cors",signal:c.signal});r.children[1].className="ok";r.children[1].textContent="açık ("+Math.round(performance.now()-t0)+" ms)"}
+    catch{r.children[1].className="bad";r.children[1].textContent="engelli veya ulaşılamıyor"}clearTimeout(to)}))};
+pick("soma");
+</script>
+</body>
+</html>
